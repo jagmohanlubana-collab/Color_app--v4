@@ -1,0 +1,81 @@
+name: Build Rangan Di Duniya APK (ZIP)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Auto Unzip Project
+        run: |
+          mkdir -p extracted_app
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "ZIP file mili: $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -d extracted_app
+          else
+            echo "Koi ZIP file nahi mili, seedhe project files check kar rahe haan..."
+          fi
+
+          SETTINGS_FILE=$(find extracted_app . -maxdepth 4 -name "settings.gradle" -not -path "./.git/*" 2>/dev/null | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle nahi mili!"
+            ls -la
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "Android project folder: $PROJECT_DIR"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Accept Android SDK Licenses & Install API 34
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Android APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p release-apk
+          APK_PATH=$(find "$PROJECT_DIR" -name "app-debug.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: app-debug.apk nahi bani!"
+            exit 1
+          fi
+          cp "$APK_PATH" release-apk/Rangan-Di-Duniya.apk
+
+      - name: Upload Rangan-Di-Duniya.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rangan-Di-Duniya-APK
+          path: release-apk/Rangan-Di-Duniya.apk
+          retention-days: 90
